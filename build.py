@@ -1,19 +1,37 @@
 #!/usr/bin/env python3
-import glob, os, re, subprocess, sys
+import glob, json, os, pathlib, re, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-HTML = os.path.join(HERE, "fm1-easy-guide.html")
-PDF = os.path.join(HERE, "FM-1-Easy-Guide.pdf")
-
 VERSION = open(os.path.join(HERE, "VERSION")).read().strip()
 
+# The words the generator itself prints. A translation overrides them in the "guide" table of
+# i18n/<lang>.json and keeps its pages in parts/<lang>/; `python3 build.py it` builds that one.
+T = {"lang": "en", "pdf": "FM-1-Easy-Guide.pdf", "title": "FM-1 Easy Guide", "footer": "FM-1 Easy Guide",
+     "page": "page", "step": "step", "gap": "gap", "contents": "What's inside", "css": ""}
+PARTS = os.path.join(HERE, "parts")
+HTML = os.path.join(HERE, "fm1-easy-guide.html")
+PDF = os.path.join(HERE, T["pdf"])
+
 HEAD = """<!doctype html>
-<html lang="en"><head><meta charset="utf-8">
-<title>FM-1 Easy Guide</title>
+<html lang="{lang}"><head><meta charset="utf-8">
+<title>{title}</title>
 <link rel="stylesheet" href="fm1.css">
-<style>@page {{ @bottom-center {{ content: "FM-1 Easy Guide · v{v} · page " counter(page); font-family: "Atkinson Hyperlegible", sans-serif; font-size: 8.5pt; color: #6b6b6b; }} }}</style>
+<style>@page {{ @bottom-center {{ content: "{footer} · v{v} · {page} " counter(page); font-family: "Atkinson Hyperlegible", sans-serif; font-size: 8.5pt; color: #6b6b6b; }} }}
+{css}</style>
 </head><body>
-""".format(v=VERSION)
+"""
+
+
+def guide_words(lang):
+    return json.load(open(os.path.join(HERE, "i18n", lang + ".json"), encoding="utf-8"))["guide"]
+
+
+def use(lang):
+    global PARTS, HTML, PDF
+    T.update(guide_words(lang), lang=lang)
+    PARTS = os.path.join(HERE, "parts", lang)
+    HTML = os.path.join(HERE, f"fm1-easy-guide.{lang}.html")
+    PDF = os.path.join(HERE, T["pdf"])
 
 
 BLACK_AFTER = [0, 1, 2, 4, 5, 7, 8, 9, 11, 12, 14]
@@ -189,17 +207,17 @@ def beat(spec):
             cells.append(f'<div class="n">{t}</div>')
     out = [f'<div class="beat{" eight" if n == 8 else ""}"><div class="counts"{grid}>{"".join(counts)}</div>',
            f'<div class="cells"{grid}>{"".join(cells)}</div>',
-           f'<div class="stepno"{grid}>' + "".join(f"<div>step {i}</div>" if n == 8 else f"<div>{i}</div>" for i in range(1, n + 1)) + "</div>"]
+           f'<div class="stepno"{grid}>' + "".join(f"<div>{T['step']} {i}</div>" if n == 8 else f"<div>{i}</div>" for i in range(1, n + 1)) + "</div>"]
     if "@keys" in opts:
-        keymap = {"B": "1", "S": "9", "t": "16", ".": "gap"}
-        press = "".join(f'<div class="{"gap" if keymap.get(t, t) == "gap" else "k"}">{keymap.get(t, t) if t != "." else "gap"}</div>' for t in toks)
+        keymap = {"B": "1", "S": "9", "t": "16"}
+        press = "".join(f'<div class="gap">{T["gap"]}</div>' if t == "." else f'<div class="k">{keymap.get(t, t)}</div>' for t in toks)
         out.append(f'<div class="press"{grid}>{press}</div>')
     out.append("</div>")
     return "".join(out)
 
 
 def assemble(pages):
-    body = "\n".join(open(p).read() for p in sorted(glob.glob(os.path.join(HERE, "parts", "*.html"))))
+    body = "\n".join(open(p, encoding="utf-8").read() for p in sorted(glob.glob(os.path.join(PARTS, "*.html"))))
     body = re.sub(r"<!--KBD:([^>]*)-->", lambda m: kbd(m.group(1)), body)
     body = re.sub(r"<!--BEAT:([^>]*)-->", lambda m: beat(m.group(1)), body)
     body = re.sub(r"<!--DEVICE:([^>]*)-->", lambda m: device(m.group(1)), body)
@@ -208,14 +226,14 @@ def assemble(pages):
         key = m.group(1)
         return f'<span class="pg" data-for="{key}">{pages.get(key, "")}</span>'
     body = re.sub(r'<span class="pg" data-for="([\w-]+)">[^<]*</span>', fill, body)
-    open(HTML, "w").write(HEAD + body + "\n</body></html>\n")
+    open(HTML, "w", encoding="utf-8").write(HEAD.format(v=VERSION, **T) + body + "\n</body></html>\n")
     return body
 
 
 def render():
     subprocess.run([
-        "chromium", "--headless", "--disable-gpu", "--no-sandbox", "--no-pdf-header-footer",
-        "--virtual-time-budget=4000", f"--print-to-pdf={PDF}", "file://" + HTML,
+        os.environ.get("CHROMIUM", "chromium"), "--headless", "--disable-gpu", "--no-sandbox", "--no-pdf-header-footer",
+        "--virtual-time-budget=4000", f"--print-to-pdf={PDF}", pathlib.Path(HTML).as_uri(),
     ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
@@ -223,7 +241,8 @@ def page_texts():
     n = int(re.search(r"Pages:\s+(\d+)", subprocess.run(["pdfinfo", PDF], capture_output=True, text=True).stdout).group(1))
     out = []
     for i in range(1, n + 1):
-        t = subprocess.run(["pdftotext", "-f", str(i), "-l", str(i), PDF, "-"], capture_output=True, text=True).stdout
+        t = subprocess.run(["pdftotext", "-enc", "UTF-8", "-f", str(i), "-l", str(i), PDF, "-"],
+                           capture_output=True, text=True, encoding="utf-8").stdout
         out.append(re.sub(r"\s+", " ", t))
     return out
 
@@ -238,6 +257,8 @@ def toc_targets(body):
 
 
 def main():
+    if len(sys.argv) > 1:
+        use(sys.argv[1])
     body = assemble({})
     render()
     targets = toc_targets(body)
@@ -246,7 +267,7 @@ def main():
     for key, label in targets.items():
         probe = label[:40]
         hits = [i for i, t in enumerate(texts, 1)
-                if i > 1 and probe in t and "What's inside" not in t and "What’s inside" not in t]
+                if i > 1 and probe in t and T["contents"] not in t.replace("’", "'")]
         top = [i for i in hits if probe in texts[i - 1][:90]]
         if top or hits:
             pages[key] = (top or hits)[0]
