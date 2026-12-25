@@ -9,7 +9,7 @@ The guide breaks the whole machine into one-page, follow-along lessons: every bu
 - **Interactive follow-along demo** (click the panel, hear real sound): https://fm1-demo.pingywon.workers.dev
 - **Project page**: https://pingywon.github.io/fm1-easy-guide/
 - **SLOOP firmware tutorial** (for FM-1s running the free [SLOOP](https://github.com/isod89/sloop-fm1) groovebox firmware): https://fm1-demo.pingywon.workers.dev/sloop/
-- **The guide (PDF, 33 pages, prints fine in black & white)**: [FM-1-Easy-Guide.pdf](FM-1-Easy-Guide.pdf)
+- **The guide (PDF, 34 pages, prints fine in black & white)**: [FM-1-Easy-Guide.pdf](FM-1-Easy-Guide.pdf)
 
 ## What's inside the PDF
 
