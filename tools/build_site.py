@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Builds docs/ (the GitHub Pages one-pager) and copies the PDF + thumbnails."""
-import os, shutil, subprocess
+import os, shutil, subprocess, sys
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, "tools"))
+import build, i18n
 VERSION = open(os.path.join(HERE, "VERSION")).read().strip()
 DOCS = os.path.join(HERE, "docs")
-DEMO = "https://fm1-demo.pingywon.workers.dev"
+DEMO = os.environ.get("FM1_DEMO", "https://fm1-demo.pingywon.workers.dev")  # a fork can preview elsewhere
 THUMBS = (1, 12, 21)  # cover · an ENV lesson · how a beat works
 
 PAGE = """<!doctype html>
@@ -48,31 +51,37 @@ real sound while it walks you through the buttons, your first sounds and your fi
 Running the free <b>SLOOP</b> firmware (a 4-track groovebox for the FM-1)? Its own tutorial teaches loops, layering and four ready-made grooves.</p>
 <div class="thumbs">%(thumbs)s</div>
 <p class="small">Three of the 31 pages: the cover, a lesson, and how a beat works.</p>
-<footer>FM-1 Easy Guide · v%(v)s · unofficial — not made by or affiliated with M-VAVE · MIT licensed</footer>
+<footer>FM-1 Easy Guide · v%(v)s · unofficial — not made by or affiliated with M-VAVE · MIT licensed · <a href="it/">Italiano</a></footer>
 </div></body></html>
 """
 
 
-def main():
-    shutil.rmtree(DOCS, ignore_errors=True)
-    os.makedirs(DOCS)
-    pdf = os.path.join(HERE, "FM-1-Easy-Guide.pdf")
-    shutil.copy(pdf, DOCS)
+def page(out, pdf, lang=None):
+    """One folder of the site: the PDF, its three thumbnails and index.html (translated when lang is given)."""
+    os.makedirs(out)
+    shutil.copy(pdf, out)
     tags = []
     for p in THUMBS:
         subprocess.run(["pdftoppm", "-r", "64", "-png", "-f", str(p), "-l", str(p),
-                        pdf, os.path.join(DOCS, "thumb")], check=True)
-        src = os.path.join(DOCS, f"thumb-{p:02d}.png")
+                        pdf, os.path.join(out, "thumb")], check=True)
+        src = os.path.join(out, f"thumb-{p:02d}.png")
         if not os.path.exists(src):
-            src = os.path.join(DOCS, f"thumb-{p}.png")
-        dst = os.path.join(DOCS, f"page{p}.png")
+            src = os.path.join(out, f"thumb-{p}.png")
+        dst = os.path.join(out, f"page{p}.png")
         os.rename(src, dst)
         tags.append(f'<img src="page{p}.png" alt="guide page {p}" loading="lazy">')
-    open(os.path.join(DOCS, "index.html"), "w").write(
-        PAGE.replace("%%", "\x00") % {"demo": DEMO, "thumbs": "".join(tags), "v": VERSION}
-    )
-    fixed = open(os.path.join(DOCS, "index.html")).read().replace("\x00", "%")
-    open(os.path.join(DOCS, "index.html"), "w").write(fixed)
+    html = PAGE.replace("%(thumbs)s", "".join(tags))
+    if lang:
+        html = i18n.translate(html, lang, "site")
+    html = (html.replace("%%", "\x00") % {"demo": DEMO, "v": VERSION}).replace("\x00", "%")
+    open(os.path.join(out, "index.html"), "w", encoding="utf-8").write(html)
+
+
+def main():
+    shutil.rmtree(DOCS, ignore_errors=True)
+    page(DOCS, os.path.join(HERE, "FM-1-Easy-Guide.pdf"))
+    for lang in i18n.LANGS:  # docs/<lang>/, with that language's own guide
+        page(os.path.join(DOCS, lang), os.path.join(HERE, build.guide_words(lang)["pdf"]), lang)
     open(os.path.join(DOCS, "version.txt"), "w").write(VERSION + "\n")
     open(os.path.join(DOCS, ".nojekyll"), "w").write("")
     sizes = sum(os.path.getsize(os.path.join(DOCS, f)) for f in os.listdir(DOCS))
